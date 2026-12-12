@@ -1,0 +1,1249 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="data:," />
+    <title>Nova DSH 面板设计 · VS Code 扩展形态</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+    <style>
+      button, input { min-height: 2.75rem; }
+      body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+    </style>
+    <style>
+      * { box-sizing: border-box; }
+      :root {
+        /* 颜色不变：暖白纸面 + 陶土橙；科技感靠结构、等宽字、深色终端条 */
+        --bg: #faf9f5; --sidebar: #f3f1e8; --surface: #ffffff; --bubble: #f0eee6;
+        --line: #e2ddcd; --line-soft: #eae6d8;
+        --text: #1f1e1d; --muted: #6b675f; --faint: #8a8578;
+        --clay: #c15f3c; --clay-dark: #9e4a2b; --clay-soft: #f7e8e0;
+        --green: #2e7d4f; --green-soft: #e6f2e9;
+        --red: #b23a48; --red-soft: #faeaec; --amber: #9a6a12; --amber-soft: #f6ecd4;
+        --ink: #2a2019; --ink-2: #3a2d22;
+        --serif: "Noto Serif SC", "Songti SC", "STSong", serif;
+        --sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+        --mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+        --leftw: 262px; --rightw: 330px;
+      }
+      html { scroll-behavior: smooth; }
+      body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 18px; line-height: 1.65; }
+      .wrap { max-width: 1460px; margin: 0 auto; padding: 20px 18px 64px; }
+      button { font-family: inherit; }
+      .mono { font-family: var(--mono); }
+      kbd { font-family: var(--mono); font-size: .78em; background: var(--bubble); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; color: var(--muted); white-space: nowrap; }
+
+      /* ---------- 顶部工具条（看图工具，不是面板的一部分） ---------- */
+      .toolbar { position: sticky; top: 0; z-index: 60; background: rgba(250,249,245,.96); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); padding: 14px 18px; margin: 0 -18px 24px; }
+      .toolbar-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+      .toolbar h1 { font-family: var(--serif); font-size: 1.5rem; font-weight: 600; margin: 0; }
+      .toolbar h1 .nova { color: var(--clay); }
+      .toolbar .sub { color: var(--muted); font-size: 1rem; margin: 4px 0 0; max-width: 52em; }
+      .toolbar .sub b { color: var(--text); }
+      .zoom { display: flex; align-items: center; gap: 8px; }
+      .zoom button, .seg button { cursor: pointer; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 8px 18px; font-size: 1rem; font-weight: 600; }
+      .zoom button:hover, .seg button:hover { border-color: var(--faint); }
+      .zoom .pct { min-width: 4.2em; text-align: center; font-variant-numeric: tabular-nums; color: var(--clay-dark); font-weight: 700; font-size: 1.1rem; }
+      .seg { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
+      .seg button[aria-pressed="true"] { background: var(--text); color: #fff; border-color: var(--text); }
+      .seg .seg-label { color: var(--muted); font-size: 1rem; }
+
+      /* ---------- 面板本体：VS Code 窗口 ---------- */
+      .panel-zoom { zoom: var(--z, 1); }
+      .panel { position: relative; background: var(--bg); border: 1px solid #d8d2bf; border-radius: 16px; overflow: hidden; box-shadow: 0 24px 60px rgba(60,50,30,.16), 0 2px 0 rgba(255,255,255,.6) inset; font-size: 15px; line-height: 1.55; }
+      .panel-body { position: relative; display: grid; grid-template-columns: 56px var(--leftw) minmax(0,1fr) var(--rightw); height: 800px; }
+      .panel.left-off .panel-body { grid-template-columns: 56px 0 minmax(0,1fr) var(--rightw); }
+      .panel.right-off .panel-body { grid-template-columns: 56px var(--leftw) minmax(0,1fr) 0; }
+      .panel.left-off.right-off .panel-body { grid-template-columns: 56px 0 minmax(0,1fr) 0; }
+      .panel.left-off .side, .panel.right-off .right { display: none; }
+      /* 只看某一块 */
+      .panel[data-view="left"] .panel-body, .panel[data-view="center"] .panel-body,
+      .panel[data-view="right"] .panel-body, .panel[data-view="bottom"] .panel-body { grid-template-columns: 1fr; height: auto; min-height: 560px; }
+      .panel[data-view="left"] .activity, .panel[data-view="left"] .center, .panel[data-view="left"] .right,
+      .panel[data-view="center"] .activity, .panel[data-view="center"] .side, .panel[data-view="center"] .right,
+      .panel[data-view="right"] .activity, .panel[data-view="right"] .side, .panel[data-view="right"] .center { display: none !important; }
+      .panel[data-view="bottom"] .panel-body { display: none; }
+      .panel[data-view="bottom"] .bottom-panel { display: block !important; }
+      .panel[data-view="left"] .side, .panel[data-view="right"] .right { display: flex !important; font-size: 1.08em; }
+      .resizer { position: absolute; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 20; }
+      .resizer:hover, .resizer.dragging { background: rgba(193,95,60,.35); }
+      #resizeLeft { left: calc(56px + var(--leftw) - 3px); }
+      #resizeRight { right: calc(var(--rightw) - 3px); }
+      .panel.left-off #resizeLeft, .panel.right-off #resizeRight,
+      .panel:not([data-view="all"]) .resizer { display: none; }
+
+      /* 标题栏：菜单 + 命令中心 + 布局开关（VS Code 同款位置） */
+      .titlebar { display: flex; align-items: center; gap: 14px; padding: 8px 14px; background: var(--sidebar); border-bottom: 1px solid var(--line); }
+      .win-dots { display: flex; gap: 7px; flex: none; }
+      .win-dots i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+      .win-dots i:nth-child(1){background:#d96a55}.win-dots i:nth-child(2){background:#e3b34e}.win-dots i:nth-child(3){background:#6fae7d}
+      .menus { display: flex; gap: 2px; color: var(--muted); font-size: .92rem; flex: none; }
+      .menus span { padding: 6px 9px; border-radius: 7px; }
+      .menus span:hover { background: var(--bubble); color: var(--text); }
+      .cmd-center { flex: 1; max-width: 560px; margin: 0 auto; display: flex; align-items: center; gap: 10px; justify-content: center; cursor: pointer; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; color: var(--muted); font-size: .93rem; padding: 6px 14px; min-height: 40px; }
+      .cmd-center:hover { border-color: var(--clay); color: var(--text); }
+      .cmd-center .mono { color: var(--clay-dark); font-weight: 600; }
+      .layout-toggles { display: flex; gap: 4px; flex: none; }
+      .icon-btn { width: 42px; height: 42px; min-height: 42px; display: grid; place-items: center; cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: 9px; color: var(--muted); padding: 0; }
+      .icon-btn:hover { background: var(--bubble); color: var(--text); }
+      .icon-btn[aria-pressed="true"] { color: var(--clay-dark); background: var(--clay-soft); border-color: #e8c9b8; }
+      .icon-btn svg { width: 20px; height: 20px; }
+
+      /* 左侧活动栏 */
+      .activity { background: var(--ink); display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 4px; z-index: 5; }
+      .act-btn { position: relative; width: 48px; height: 48px; min-height: 48px; display: grid; place-items: center; cursor: pointer; background: transparent; border: none; border-radius: 12px; color: #b8a894; padding: 0; }
+      .act-btn svg { width: 23px; height: 23px; }
+      .act-btn:hover { color: #f3ead9; }
+      .act-btn[aria-pressed="true"] { color: #fff; }
+      .act-btn[aria-pressed="true"]::before { content: ""; position: absolute; left: -4px; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--clay); }
+      .act-btn .bdg { position: absolute; top: 4px; right: 3px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--clay); color: #fff; font-size: .7rem; font-weight: 700; display: grid; place-items: center; font-family: var(--mono); }
+      .activity .spacer { flex: 1; }
+      .activity .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--clay); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: .9rem; margin-top: 6px; }
+
+      /* 左侧边栏 */
+      .side, .right { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+      .side { background: var(--sidebar); border-right: 1px solid var(--line-soft); }
+      .side-head, .right-head { display: flex; align-items: center; gap: 8px; padding: 13px 14px 9px; }
+      .side-head h3, .right-head h3 { margin: 0; font-size: .95rem; font-weight: 700; letter-spacing: .02em; flex: 1; }
+      .side-head .mono, .right-head .mono { font-size: .72rem; color: var(--faint); }
+      .mini-btn { cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: 8px; color: var(--muted); padding: 5px 10px; font-size: .88rem; font-weight: 600; min-height: 38px; }
+      .mini-btn:hover { background: var(--bubble); color: var(--text); }
+      .side-scroll { overflow-y: auto; padding: 2px 10px 16px; flex: 1; min-height: 0; }
+      .new-chat { width: 100%; display: flex; align-items: center; gap: 10px; cursor: pointer; background: var(--ink); color: #faf3e7; border: none; border-radius: 11px; padding: 11px 14px; font-size: .98rem; font-weight: 700; margin: 4px 0 12px; }
+      .new-chat:hover { background: var(--ink-2); }
+      .new-chat kbd { margin-left: auto; background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.2); color: #d8c9ae; }
+      .side-search { width: 100%; font: inherit; font-size: .95rem; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 9px 13px; outline: none; margin-bottom: 8px; }
+      .side-search:focus { border-color: var(--clay); }
+      .group-label { margin: 16px 6px 5px; font-size: .8rem; color: var(--faint); font-weight: 700; display: flex; justify-content: space-between; }
+      .group-label .mono { font-weight: 400; }
+      .hist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+      .hist button { width: 100%; text-align: left; cursor: pointer; background: transparent; border: none; border-radius: 10px; padding: 8px 10px; display: block; color: var(--text); min-height: 0; }
+      .hist button:hover { background: var(--bubble); }
+      .hist button[aria-current="true"] { background: #e9e2cf; box-shadow: inset 3px 0 0 var(--clay); }
+      .hist .t { display: block; font-size: .96rem; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .hist .m { display: block; font-size: .8rem; color: var(--muted); margin-top: 1px; font-family: var(--mono); }
+      .hist .run-dot { color: var(--green); }
+      .tree { list-style: none; margin: 0; padding: 0; font-size: .94rem; }
+      .tree li { padding: 5px 8px; border-radius: 7px; display: flex; gap: 8px; align-items: center; color: var(--muted); cursor: pointer; white-space: nowrap; overflow: hidden; }
+      .tree li:hover { background: var(--bubble); color: var(--text); }
+      .tree li.open-file { color: var(--text); font-weight: 600; }
+      .tree .indent { padding-left: 26px; } .tree .indent2 { padding-left: 44px; }
+      .tree .chg { margin-left: auto; font-family: var(--mono); font-size: .78rem; font-weight: 700; }
+      .chg.m { color: var(--amber); } .chg.a { color: var(--green); }
+      .skill-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 9px; }
+      .skill-card b { display: block; font-size: .98rem; }
+      .skill-card p { margin: 3px 0 8px; color: var(--muted); font-size: .88rem; line-height: 1.5; }
+      .skill-card .row { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: .76rem; color: var(--faint); }
+      .switch { margin-left: auto; width: 46px; height: 28px; min-height: 28px; border-radius: 999px; border: 1px solid var(--line); background: var(--bubble); cursor: pointer; position: relative; padding: 0; flex: none; }
+      .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); transition: left .18s; }
+      .switch[aria-checked="true"] { background: var(--clay); border-color: var(--clay); }
+      .switch[aria-checked="true"]::after { left: 20px; }
+      .side-foot { padding: 12px 14px; border-top: 1px solid var(--line-soft); font-size: .86rem; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+      .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); flex: none; box-shadow: 0 0 0 3px var(--green-soft); }
+      .dot.warn { background: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); }
+      .dot.pulse { animation: pulse 1.2s ease-in-out infinite; }
+      @keyframes pulse { 50% { opacity: .35; } }
+      [hidden] { display: none !important; }
+
+      /* 中间编辑器区 */
+      .center { display: flex; flex-direction: column; min-width: 0; min-height: 0; background:
+        radial-gradient(circle at 1px 1px, rgba(193,95,60,.10) 1px, transparent 0) 0 0 / 26px 26px, var(--bg); }
+      .tabs { display: flex; align-items: stretch; gap: 2px; background: var(--sidebar); border-bottom: 1px solid var(--line); padding: 6px 10px 0; overflow-x: auto; }
+      .tab { display: flex; align-items: center; gap: 8px; cursor: pointer; background: transparent; border: 1px solid transparent; border-bottom: none; border-radius: 10px 10px 0 0; padding: 8px 14px; font-size: .92rem; color: var(--muted); white-space: nowrap; min-height: 42px; }
+      .tab .mono { font-size: .85em; }
+      .tab[aria-selected="true"] { background: var(--bg); color: var(--text); font-weight: 700; border-color: var(--line); box-shadow: inset 0 2px 0 var(--clay); }
+      .tab .x { color: var(--faint); font-size: .85rem; }
+      .tab .dirty { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
+      .breadcrumb { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 20px 0; color: var(--faint); font-size: .86rem; font-family: var(--mono); }
+      .breadcrumb b { color: var(--clay-dark); font-weight: 600; }
+      .breadcrumb .spacer { flex: 1; }
+      .ctx-meter { display: flex; align-items: center; gap: 8px; }
+      .ctx-bar { width: 84px; height: 6px; border-radius: 99px; background: var(--bubble); overflow: hidden; }
+      .ctx-bar i { display: block; height: 100%; width: 38%; background: linear-gradient(90deg, var(--clay), #e08a5f); border-radius: 99px; transition: width .5s; }
+      .chat-scroll { flex: 1; overflow-y: auto; padding: 18px 22px 10px; min-height: 0; }
+      .column { max-width: 780px; margin: 0 auto; display: grid; gap: 20px; }
+      .session-strip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .session-strip .greet { font-family: var(--serif); font-size: 1.45rem; font-weight: 600; margin-right: 6px; }
+      .session-strip .greet .spark { color: var(--clay); }
+      .chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 13px; font-size: .86rem; font-weight: 600; color: var(--muted); min-height: 34px; }
+      .chip.clay { color: var(--clay-dark); background: var(--clay-soft); border-color: #e8c9b8; }
+      .suggest { display: flex; flex-wrap: wrap; gap: 8px; }
+      .suggest button { cursor: pointer; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 8px 16px; font-size: .92rem; }
+      .suggest button:hover { color: var(--clay-dark); border-color: var(--clay); }
+      .msg.user { display: flex; justify-content: flex-end; }
+      .msg.user .bubble { background: var(--bubble); border: 1px solid var(--line-soft); border-radius: 18px 18px 6px 18px; padding: 12px 18px; max-width: 86%; font-size: 1.02rem; line-height: 1.65; }
+      .msg.ai .who { font-size: .88rem; font-weight: 700; color: var(--clay-dark); margin-bottom: 5px; display: flex; gap: 10px; align-items: center; }
+      .msg.ai .who .mono { color: var(--faint); font-weight: 400; font-size: .8rem; }
+      .msg.ai .bubble { font-size: 1.03rem; line-height: 1.75; }
+      .bubble p { margin: 0; } .bubble p + p { margin-top: 9px; }
+      .bubble code { font-family: var(--mono); font-size: .88em; background: var(--bubble); padding: 1px 6px; border-radius: 5px; color: var(--clay-dark); }
+      .msg-actions { display: flex; gap: 4px; margin-top: 8px; opacity: .65; transition: opacity .15s; }
+      .msg:hover .msg-actions, .msg-actions:focus-within { opacity: 1; }
+      .msg-actions button { cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: 8px; color: var(--faint); font-size: .85rem; padding: 5px 10px; min-height: 36px; }
+      .msg-actions button:hover { background: var(--bubble); color: var(--text); }
+
+      /* 思考折叠 + 工具卡片（主流交互：进行时展开，完成后自动折叠） */
+      .think { border: 1px dashed #dcc9b4; background: rgba(247,232,224,.45); border-radius: 12px; margin-bottom: 10px; overflow: hidden; }
+      .think-head, .tool-head { width: 100%; display: flex; align-items: center; gap: 10px; cursor: pointer; background: transparent; border: none; text-align: left; padding: 10px 14px; font-size: .92rem; color: var(--muted); min-height: 44px; }
+      .think-head b { color: var(--clay-dark); }
+      .think-head .chev, .tool-head .chev { margin-left: auto; transition: transform .2s; color: var(--faint); }
+      .think.open .chev, .tool-card.open .chev { transform: rotate(90deg); }
+      .think-body, .tool-body { display: none; padding: 2px 16px 13px 38px; color: var(--muted); font-size: .93rem; line-height: 1.7; }
+      .think.open .think-body, .tool-card.open .tool-body { display: block; }
+      .think-body ol { margin: 0; padding-left: 1.2em; }
+      .shimmer { background: linear-gradient(90deg, var(--clay-dark) 30%, #e8a37c 50%, var(--clay-dark) 70%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shim 1.4s linear infinite; font-weight: 700; }
+      @keyframes shim { to { background-position: -200% 0; } }
+      .tool-stack { display: grid; gap: 8px; margin: 10px 0; }
+      .tool-card { border: 1px solid var(--line); background: var(--surface); border-radius: 12px; overflow: hidden; }
+      .tool-head .t-ic { width: 28px; height: 28px; flex: none; border-radius: 8px; background: var(--bubble); display: grid; place-items: center; font-family: var(--mono); font-size: .8rem; color: var(--clay-dark); font-weight: 700; }
+      .tool-head .t-name { font-weight: 700; color: var(--text); }
+      .tool-head .t-arg { font-family: var(--mono); font-size: .82rem; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .tool-head .t-state { margin-left: auto; font-family: var(--mono); font-size: .8rem; font-weight: 700; color: var(--green); flex: none; }
+      .tool-head .t-state.running { color: var(--clay-dark); }
+      .tool-head .chev { margin-left: 0; }
+      .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--clay-soft); border-top-color: var(--clay); animation: spin .7s linear infinite; display: inline-block; vertical-align: -2px; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .tool-body pre { margin: 0; font-family: var(--mono); font-size: .84rem; line-height: 1.7; white-space: pre-wrap; word-break: break-word; color: var(--muted); }
+      .caret::after { content: "▍"; color: var(--clay); animation: pulse .8s steps(1) infinite; }
+
+      /* diff 卡片 */
+      .diff { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); box-shadow: 0 8px 26px rgba(60,50,30,.08); }
+      .diff-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 11px 16px; border-bottom: 1px solid var(--line-soft); background: #fdfcf8; }
+      .diff-head .file { font-family: var(--mono); font-size: .92rem; font-weight: 700; }
+      .diff-head .file span { color: var(--faint); font-weight: 400; }
+      .badge { border-radius: 999px; padding: 4px 13px; font-size: .85rem; font-weight: 700; min-height: 32px; display: inline-flex; align-items: center; }
+      .badge.pass { background: var(--green-soft); color: var(--green); }
+      .badge.merged { background: var(--clay-soft); color: var(--clay-dark); }
+      .badge.dropped { background: var(--red-soft); color: var(--red); }
+      .diff pre { margin: 0; padding: 14px 16px; background: #f7f5ee; font-family: var(--mono); font-size: .9rem; line-height: 1.75; white-space: pre-wrap; word-break: break-word; }
+      .diff .del { color: var(--red); background: rgba(178,58,72,.07); display: block; }
+      .diff .add { color: var(--green); background: rgba(46,125,79,.08); display: block; }
+      .diff .ctx { color: var(--muted); display: block; }
+      .diff-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line-soft); }
+      .diff-foot .test { color: var(--muted); font-size: .92rem; margin-right: auto; font-family: var(--mono); }
+      .diff-foot .test b { color: var(--green); }
+      .btn-merge, .btn-drop { cursor: pointer; font-weight: 700; font-size: .96rem; border-radius: 999px; padding: 10px 22px; }
+      .btn-merge { background: var(--ink); color: #faf3e7; border: 1px solid var(--ink); }
+      .btn-merge:hover { background: var(--clay-dark); border-color: var(--clay-dark); }
+      .btn-drop { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+      .btn-merge:disabled, .btn-drop:disabled { opacity: .45; cursor: default; }
+
+      /* 发送框 */
+      .composer { padding: 12px 22px 14px; }
+      .composer-inner { max-width: 780px; margin: 0 auto; position: relative; }
+      .composer-box { background: var(--surface); border: 1.5px solid var(--line); border-radius: 18px; box-shadow: 0 12px 34px rgba(60,50,30,.10); padding: 8px 10px 10px 16px; transition: border-color .15s, box-shadow .15s; }
+      .composer-box:focus-within { border-color: var(--clay); box-shadow: 0 12px 34px rgba(193,95,60,.16); }
+      .attach-row { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 6px; }
+      .attach-row:empty { display: none; }
+      .file-chip { display: inline-flex; gap: 7px; align-items: center; background: var(--clay-soft); color: var(--clay-dark); border: 1px solid #e8c9b8; border-radius: 8px; padding: 4px 10px; font-family: var(--mono); font-size: .82rem; font-weight: 600; }
+      .composer textarea { width: 100%; font: inherit; font-size: 1.05rem; color: var(--text); background: transparent; border: none; resize: none; outline: none; padding: 9px 0 4px; min-height: 52px; line-height: 1.55; }
+      .composer textarea::placeholder { color: var(--faint); }
+      .composer-bar { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+      .plus-btn { width: 42px; height: 42px; min-height: 42px; flex: none; cursor: pointer; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 1.25rem; color: var(--muted); line-height: 1; padding: 0; }
+      .plus-btn:hover { color: var(--clay-dark); border-color: var(--clay); }
+      .tool { cursor: pointer; font-size: .9rem; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; min-height: 40px; }
+      .tool:hover { color: var(--text); }
+      .tool[aria-pressed="true"] { color: var(--clay-dark); background: var(--clay-soft); border-color: #e8c9b8; }
+      .composer-bar .spacer { flex: 1; }
+      .model-btn { cursor: pointer; background: transparent; border: none; color: var(--muted); font-size: .92rem; font-weight: 700; padding: 8px 8px; min-height: 42px; }
+      .model-btn .mono { color: var(--clay-dark); }
+      .send { flex: none; cursor: pointer; font-weight: 700; font-size: 1rem; background: var(--clay-dark); color: #fff; border: none; border-radius: 999px; padding: 11px 24px; min-height: 48px; }
+      .send:hover { background: var(--clay); }
+      .send.stop { background: var(--ink); }
+      .composer-hint { text-align: center; color: var(--faint); font-size: .85rem; margin: 9px 0 0; }
+      .pop-menu { position: absolute; bottom: calc(100% + 8px); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 18px 44px rgba(60,50,30,.18); padding: 6px; min-width: 260px; z-index: 40; }
+      .pop-menu[hidden] { display: none; }
+      .pop-menu button { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; cursor: pointer; background: transparent; border: none; border-radius: 9px; padding: 10px 12px; font-size: .95rem; color: var(--text); min-height: 44px; }
+      .pop-menu button:hover { background: var(--bubble); }
+      .pop-menu .mono { color: var(--clay-dark); font-weight: 700; font-size: .88rem; }
+      .pop-menu small { color: var(--faint); margin-left: auto; }
+      #modelMenu { right: 0; } #slashMenu { left: 0; }
+
+      /* 右侧次级侧边栏 */
+      .right { background: #fbfaf6; border-left: 1px solid var(--line-soft); }
+      .right-tabs { display: flex; gap: 4px; padding: 10px 12px 0; border-bottom: 1px solid var(--line-soft); }
+      .right-tabs button { flex: 1; cursor: pointer; background: transparent; border: none; border-bottom: 2.5px solid transparent; padding: 10px 6px; font-size: .95rem; font-weight: 600; color: var(--muted); min-height: 46px; }
+      .right-tabs button[aria-selected="true"] { color: var(--clay-dark); border-bottom-color: var(--clay); }
+      .right-tabs .cnt { font-family: var(--mono); font-size: .78rem; background: var(--bubble); border-radius: 99px; padding: 1px 8px; margin-left: 5px; }
+      .right-scroll { overflow-y: auto; padding: 14px; flex: 1; min-height: 0; }
+      .r-file { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; cursor: pointer; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; margin-bottom: 8px; color: var(--text); min-height: 52px; }
+      .r-file:hover { border-color: var(--clay); }
+      .r-file[aria-current="true"] { border-color: var(--clay); background: var(--clay-soft); }
+      .r-file .fn { font-family: var(--mono); font-size: .88rem; font-weight: 700; display: block; word-break: break-all; }
+      .r-file .fm { font-size: .8rem; color: var(--muted); display: block; }
+      .r-file .stat { margin-left: auto; font-family: var(--mono); font-size: .82rem; font-weight: 700; flex: none; }
+      .stat .plus { color: var(--green); } .stat .minus { color: var(--red); }
+      .r-note { color: var(--muted); font-size: .9rem; line-height: 1.65; margin: 4px 2px 14px; }
+      .r-note b { color: var(--text); }
+      .task { display: flex; gap: 11px; padding: 11px 4px; border-bottom: 1px solid var(--line-soft); align-items: flex-start; }
+      .task:last-child { border-bottom: none; }
+      .task .st { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: .8rem; font-weight: 700; margin-top: 1px; }
+      .task.done .st { background: var(--green-soft); color: var(--green); }
+      .task.doing .st { background: var(--clay-soft); color: var(--clay-dark); }
+      .task.todo .st { border: 1.5px solid var(--line); color: var(--faint); }
+      .task b { display: block; font-size: .96rem; line-height: 1.45; }
+      .task span { font-size: .84rem; color: var(--muted); font-family: var(--mono); }
+      .task.doing b { color: var(--clay-dark); }
+      .progress { height: 8px; border-radius: 99px; background: var(--bubble); overflow: hidden; margin: 6px 0 14px; }
+      .progress i { display: block; height: 100%; width: 62%; background: linear-gradient(90deg, var(--clay), #e08a5f); border-radius: 99px; transition: width .6s; }
+      .engine-card { background: var(--ink); color: #e9dcc4; border-radius: 14px; padding: 15px 16px; margin-bottom: 14px; font-family: var(--mono); font-size: .84rem; line-height: 1.85; }
+      .engine-card b { color: #fff; }
+      .engine-card .ok { color: #8fd0a4; } .engine-card .warn-t { color: #eec27a; }
+      .engine-card button { margin-top: 10px; cursor: pointer; background: rgba(255,255,255,.1); color: #faf3e7; border: 1px solid rgba(255,255,255,.25); border-radius: 999px; padding: 8px 18px; font-weight: 700; font-size: .9rem; }
+      .engine-card button:hover { background: var(--clay); border-color: var(--clay); }
+
+      /* 底部面板（终端/问题/输出）+ 状态栏 */
+      .bottom-panel { display: none; background: var(--ink); color: #d9c9ab; border-top: 1px solid var(--line); }
+      .panel.bottom-on .bottom-panel { display: block; }
+      .bottom-tabs { display: flex; gap: 4px; align-items: center; padding: 8px 14px 0; }
+      .bottom-tabs button { cursor: pointer; background: transparent; border: none; border-bottom: 2.5px solid transparent; color: #a89478; font-size: .9rem; font-weight: 700; padding: 8px 12px; min-height: 42px; letter-spacing: .04em; }
+      .bottom-tabs button[aria-selected="true"] { color: #fff; border-bottom-color: var(--clay); }
+      .bottom-tabs .spacer { flex: 1; }
+      .bottom-tabs .x-btn { color: #a89478; font-size: 1.05rem; }
+      .term { font-family: var(--mono); font-size: .88rem; line-height: 1.8; padding: 10px 18px 16px; max-height: 190px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
+      .term .ok { color: #8fd0a4; } .term .clay-t { color: #eda87e; } .term .dim { color: #8a7a5f; }
+      .statusbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; background: var(--ink-2); color: #e9dcc4; padding: 5px 12px; font-size: .88rem; }
+      .statusbar .sb { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 7px; font-family: var(--mono); font-size: .84rem; }
+      .statusbar button.sb { cursor: pointer; background: transparent; border: none; color: inherit; min-height: 38px; }
+      .statusbar button.sb:hover { background: rgba(255,255,255,.1); }
+      .statusbar .sb.clay-bg { background: var(--clay); color: #fff; font-weight: 700; }
+      .statusbar .spacer { flex: 1; }
+      .statusbar .dot { box-shadow: 0 0 0 3px rgba(143,208,164,.25); background: #8fd0a4; }
+      .statusbar .dot.warn { background: #eec27a; box-shadow: 0 0 0 3px rgba(238,194,122,.25); }
+
+      /* 命令面板 */
+      .palette-wrap { position: absolute; inset: 0; background: rgba(42,32,25,.38); backdrop-filter: blur(3px); z-index: 80; display: none; align-items: flex-start; justify-content: center; padding: 64px 16px 16px; }
+      .palette-wrap.open { display: flex; }
+      .palette { width: min(620px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 30px 70px rgba(42,32,25,.35); overflow: hidden; }
+      .palette input { width: 100%; font: inherit; font-size: 1.08rem; border: none; outline: none; padding: 17px 20px; border-bottom: 1px solid var(--line-soft); color: var(--text); background: transparent; }
+      .palette-list { max-height: 380px; overflow-y: auto; padding: 7px; }
+      .palette-list button { width: 100%; display: flex; gap: 12px; align-items: center; text-align: left; cursor: pointer; background: transparent; border: none; border-radius: 10px; padding: 12px 14px; font-size: 1rem; color: var(--text); min-height: 50px; }
+      .palette-list button:hover, .palette-list button.sel { background: var(--clay-soft); }
+      .palette-list .cat { font-family: var(--mono); font-size: .76rem; color: var(--clay-dark); font-weight: 700; flex: none; width: 64px; }
+      .palette-list kbd { margin-left: auto; }
+      .palette .foot { padding: 10px 18px; border-top: 1px solid var(--line-soft); color: var(--faint); font-size: .86rem; }
+      .toast { position: absolute; right: 18px; bottom: 52px; z-index: 90; background: var(--ink); color: #faf3e7; border-radius: 12px; padding: 13px 18px; font-size: .95rem; box-shadow: 0 16px 40px rgba(42,32,25,.35); opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .2s, transform .2s; max-width: min(420px, 86%); }
+      .toast.show { opacity: 1; transform: none; }
+      .toast b { color: #eda87e; }
+
+      /* ---------- 说明区 ---------- */
+      .notes { margin-top: 54px; }
+      .notes > h2 { font-family: var(--serif); font-size: 1.9rem; font-weight: 600; margin: 0 0 8px; }
+      .notes > p { color: var(--muted); margin: 0 0 26px; font-size: 1.06rem; max-width: 50em; }
+      .notes > p b { color: var(--text); }
+      .rule-table { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; margin-bottom: 16px; }
+      .rule-row { display: grid; grid-template-columns: 230px 1fr 1fr; gap: 18px; padding: 17px 24px; border-bottom: 1px solid var(--line-soft); align-items: start; }
+      .rule-row:last-child { border-bottom: none; }
+      .rule-row.head { background: var(--sidebar); font-weight: 700; font-size: .98rem; }
+      .rule-row .where { font-weight: 700; font-size: 1.04rem; }
+      .rule-row .where .mono { display: block; font-size: .8rem; color: var(--clay-dark); font-weight: 600; margin-top: 2px; }
+      .rule-row p { margin: 0; color: var(--muted); font-size: 1rem; }
+      .rule-row p b { color: var(--text); }
+      .note-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      .note { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 24px 26px; }
+      .note .num { font-family: var(--mono); color: var(--clay); font-size: .95rem; font-weight: 700; margin-bottom: 8px; }
+      .note h3 { margin: 0 0 8px; font-size: 1.25rem; }
+      .note p { margin: 0; color: var(--muted); font-size: 1.02rem; }
+      .note p b { color: var(--text); }
+      .note code, .rule-row code { font-family: var(--mono); font-size: .88em; background: var(--bubble); padding: 1px 7px; border-radius: 5px; color: var(--clay-dark); }
+      .map-flow { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; margin-top: 16px; }
+      .map-box { flex: 1 1 200px; background: var(--sidebar); border: 1px solid var(--line-soft); border-radius: 14px; padding: 16px 18px; }
+      .map-box .mono { color: var(--clay-dark); font-weight: 700; font-size: .9rem; }
+      .map-box b { display: block; margin: 5px 0 4px; font-size: 1.05rem; }
+      .map-box p { margin: 0; color: var(--muted); font-size: .95rem; }
+      .map-arrow { align-self: center; color: var(--clay); font-weight: 700; font-size: 1.3rem; }
+      footer { margin-top: 44px; color: var(--faint); font-size: .98rem; text-align: center; }
+
+      @media (max-width: 980px) {
+        body { font-size: 17px; }
+        .panel-body, .panel.left-off .panel-body, .panel.right-off .panel-body,
+        .panel.left-off.right-off .panel-body { grid-template-columns: 1fr; height: auto; }
+        .activity { flex-direction: row; justify-content: center; padding: 6px 8px; flex-wrap: wrap; }
+        .activity .spacer { display: none; }
+        .act-btn[aria-pressed="true"]::before { left: 8px; right: 8px; top: auto; bottom: -2px; width: auto; height: 3px; }
+        .side, .right { max-height: 380px; border-right: none; border-left: none; border-bottom: 1px solid var(--line-soft); }
+        .chat-scroll { overflow: visible; padding: 16px 14px 8px; }
+        .composer { padding: 10px 14px 14px; }
+        .menus { display: none; }
+        .titlebar { gap: 8px; padding: 8px 10px; }
+        .win-dots { display: none; }
+        .cmd-center { min-width: 0; justify-content: flex-start; white-space: nowrap; overflow: hidden; }
+        .cmd-center span:not(.mono) { overflow: hidden; text-overflow: ellipsis; }
+        .icon-btn { width: 38px; height: 38px; min-height: 38px; }
+        .tabs { flex-wrap: wrap; overflow-x: visible; }
+        .activity { gap: 2px; }
+        .act-btn { width: 44px; height: 44px; min-height: 44px; }
+        .msg-actions { opacity: 1; }
+        .resizer { display: none; }
+        .rule-row { grid-template-columns: 1fr; gap: 6px; }
+        .rule-row.head { display: none; }
+        .note-grid { grid-template-columns: 1fr; }
+        .msg.user .bubble { max-width: 100%; }
+        .toolbar h1 { font-size: 1.3rem; }
+        .cmd-center kbd { display: none; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html { scroll-behavior: auto; }
+        * { transition: none !important; animation: none !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="toolbar">
+        <div class="toolbar-row">
+          <div>
+            <h1><span class="nova">Nova</span> DSH 面板 · VS Code 扩展形态</h1>
+            <p class="sub">颜色不变（暖白＋陶土橙），布局按<b>原生 VS Code</b>来：左边活动栏＋历史、中间编辑器对话、右边文件/Diff/任务、底部状态栏。所有折叠都能点——<b>发一条消息试试</b>，看思考、工具卡片、右侧 Diff 怎么自己展开和收起。</p>
+          </div>
+          <div class="zoom" aria-label="放大缩小">
+            <button type="button" id="zoomOut">－ 缩小</button>
+            <span class="pct" id="zoomPct">100%</span>
+            <button type="button" id="zoomIn">＋ 放大</button>
+          </div>
+        </div>
+        <div class="seg" role="group" aria-label="只看某一块">
+          <span class="seg-label">只看：</span>
+          <button type="button" data-view-btn="all" aria-pressed="true">全部面板</button>
+          <button type="button" data-view-btn="left" aria-pressed="false">左侧历史</button>
+          <button type="button" data-view-btn="center" aria-pressed="false">中间对话</button>
+          <button type="button" data-view-btn="right" aria-pressed="false">右侧 Diff/任务</button>
+          <button type="button" data-view-btn="bottom" aria-pressed="false">底部终端/状态栏</button>
+        </div>
+      </div>
+
+      <div class="panel-zoom" id="panelZoom">
+        <section class="panel" id="panel" data-view="all" aria-label="DSH 面板设计稿，VS Code 扩展形态">
+          <!-- 标题栏 -->
+          <div class="titlebar">
+            <span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <nav class="menus" aria-hidden="true"><span>文件</span><span>编辑</span><span>查看</span><span>运行</span><span>终端</span></nav>
+            <button type="button" class="cmd-center" id="cmdCenterBtn">
+              <span class="mono">NovaIDE</span><span>搜索文件，或输入命令…</span><kbd>Ctrl+Shift+P</kbd>
+            </button>
+            <div class="layout-toggles" role="group" aria-label="布局开关">
+              <button type="button" class="icon-btn" id="toggleLeft" aria-pressed="true" title="左侧边栏 Ctrl+B" aria-label="折叠或展开左侧边栏">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16" fill="currentColor" stroke="none" opacity=".45"/></svg>
+              </button>
+              <button type="button" class="icon-btn" id="toggleBottom" aria-pressed="false" title="底部面板 Ctrl+J" aria-label="折叠或展开底部终端面板">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15h18v5H3z" fill="currentColor" stroke="none" opacity=".45"/></svg>
+              </button>
+              <button type="button" class="icon-btn" id="toggleRight" aria-pressed="true" title="右侧边栏" aria-label="折叠或展开右侧边栏">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4h6v16h-6z" fill="currentColor" stroke="none" opacity=".45"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="panel-body">
+            <div class="resizer" id="resizeLeft" aria-hidden="true"></div>
+            <div class="resizer" id="resizeRight" aria-hidden="true"></div>
+
+            <!-- 活动栏 -->
+            <nav class="activity" aria-label="活动栏">
+              <button type="button" class="act-btn" data-activity="history" aria-pressed="true" title="DSH 对话与历史" aria-label="DSH 对话与历史">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3l1.7 4.6L18 9l-4.3 1.4L12 15l-1.7-4.6L6 9l4.3-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+              </button>
+              <button type="button" class="act-btn" data-activity="files" aria-pressed="false" title="资源管理器" aria-label="资源管理器">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5a1 1 0 011-1h4l2 2h8a1 1 0 011 1v11a1 1 0 01-1 1H5a1 1 0 01-1-1z"/></svg>
+              </button>
+              <button type="button" class="act-btn" data-activity="search" aria-pressed="false" title="搜索" aria-label="搜索">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-3.8-3.8"/></svg>
+              </button>
+              <button type="button" class="act-btn" data-activity="skills" aria-pressed="false" title="技能与插件（packages/client）" aria-label="技能与插件">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M9 3v4M15 3v4M6 7h12v4a6 6 0 01-12 0zM12 17v4"/></svg>
+                <span class="bdg">4</span>
+              </button>
+              <button type="button" class="act-btn" data-activity="tasks" aria-pressed="false" title="任务（在右侧打开）" aria-label="任务，在右侧打开">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6l2 2 4-4M4 13l2 2 4-4M13 6h7M13 13h7M13 20h7"/></svg>
+                <span class="bdg" id="taskBadge">2</span>
+              </button>
+              <span class="spacer"></span>
+              <button type="button" class="act-btn" id="settingsBtn" title="设置" aria-label="设置">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+              </button>
+              <span class="avatar" title="KAE · 本地模式">K</span>
+            </nav>
+
+            <!-- 左侧边栏 -->
+            <aside class="side" aria-label="左侧边栏">
+              <div class="side-head">
+                <h3 id="sideTitle">DSH 对话</h3><span class="mono" id="sideMeta">HISTORY · 22</span>
+                <button type="button" class="mini-btn" id="collapseLeftBtn" title="折叠左侧栏 Ctrl+B">⟨ 折叠</button>
+              </div>
+              <div class="side-scroll">
+                <div data-sideview="history">
+                  <button type="button" class="new-chat" id="newChatBtn">＋ 新对话 <kbd>Ctrl+N</kbd></button>
+                  <input type="search" class="side-search" id="searchInput" placeholder="搜索历史对话…" aria-label="搜索历史对话" />
+                  <p class="group-label">今天 <span class="mono">TODAY</span></p>
+                  <ul class="hist">
+                    <li><button type="button" aria-current="true" data-title="修复启动时界面起不来"><span class="t"><span class="run-dot">●</span> 修复启动时界面起不来</span><span class="m">10m ago · 14 msgs · NovaIDE</span></button></li>
+                    <li><button type="button" data-title="给发送框加上本地降级"><span class="t">给发送框加上本地降级</span><span class="m">1h ago · 8 msgs · NovaIDE</span></button></li>
+                  </ul>
+                  <p class="group-label">本周 <span class="mono">THIS WEEK</span></p>
+                  <ul class="hist">
+                    <li><button type="button" data-title="多文件 Composer 改造"><span class="t">多文件 Composer 改造</span><span class="m">Tue · 32 msgs · NovaIDE</span></button></li>
+                    <li><button type="button" data-title="教务系统导出报表"><span class="t">教务系统导出报表</span><span class="m">Mon · 19 msgs · 教务系统</span></button></li>
+                    <li><button type="button" data-title="打包成安装包"><span class="t">打包成安装包</span><span class="m">Mon · 11 msgs · NovaIDE</span></button></li>
+                  </ul>
+                  <p class="group-label">已固定 <span class="mono">PINNED</span></p>
+                  <ul class="hist">
+                    <li><button type="button" data-title="DSH 扩展形态适配方案"><span class="t">📌 DSH 扩展形态适配方案</span><span class="m">apps/web → Webview</span></button></li>
+                  </ul>
+                </div>
+                <div data-sideview="files" hidden>
+                  <p class="group-label">NovaIDE <span class="mono">WORKSPACE</span></p>
+                  <ul class="tree">
+                    <li>▾ 📁 apps</li>
+                    <li class="indent">▾ 📁 web <span class="chg m">M</span></li>
+                    <li class="indent2 open-file">✦ DSH 对话（Webview）</li>
+                    <li class="indent2">session.ts <span class="chg m">●</span></li>
+                    <li class="indent">▸ 📁 desktop-host</li>
+                    <li>▾ 📁 packages</li>
+                    <li class="indent">▸ 📁 client（插件）</li>
+                    <li class="indent">▸ 📁 skills</li>
+                    <li>▸ 📁 src</li>
+                    <li>package.json</li>
+                    <li>README.md <span class="chg a">A</span></li>
+                  </ul>
+                  <p class="r-note" style="margin-top:14px">点文件在中间以标签页打开；<b>被 DSH 改过的文件</b>带 ● 标记，点它右侧自动切到 Diff。</p>
+                </div>
+                <div data-sideview="search" hidden>
+                  <input type="search" class="side-search" placeholder="在工作区中搜索…" aria-label="在工作区中搜索" />
+                  <p class="group-label">结果 <span class="mono">3 FILES</span></p>
+                  <ul class="tree">
+                    <li class="open-file">session.ts — enterLocalMode</li>
+                    <li class="indent">第 42 行 · 云端断开自动降级</li>
+                    <li>composer.ts — onSend</li>
+                    <li class="indent">第 118 行 · 发送通道</li>
+                    <li>history.ts — loadHistory</li>
+                    <li class="indent">第 27 行 · 本地读取</li>
+                  </ul>
+                </div>
+                <div data-sideview="skills" hidden>
+                  <p class="group-label">已启用技能 <span class="mono">packages/client</span></p>
+                  <div class="skill-card"><b>✦ 代码审查</b><p>改动合并前自动审查，问题直接标在 Diff 里。</p><div class="row"><span>client/review</span><button type="button" class="switch" role="switch" aria-checked="true" aria-label="启用代码审查"></button></div></div>
+                  <div class="skill-card"><b>✦ 自动测试</b><p>影子副本先跑测试，通过才允许合并。</p><div class="row"><span>client/test</span><button type="button" class="switch" role="switch" aria-checked="true" aria-label="启用自动测试"></button></div></div>
+                  <div class="skill-card"><b>✦ 办公自动化</b><p>桌面 Agent：文档、表格、网页操作。</p><div class="row"><span>client/office</span><button type="button" class="switch" role="switch" aria-checked="true" aria-label="启用办公自动化"></button></div></div>
+                  <div class="skill-card"><b>✦ 网页抓取</b><p>抓取页面内容喂给对话做上下文。</p><div class="row"><span>client/fetch</span><button type="button" class="switch" role="switch" aria-checked="false" aria-label="启用网页抓取"></button></div></div>
+                </div>
+              </div>
+              <div class="side-foot"><span class="dot" id="sideDot"></span><span id="sideFootText">本地模式 · 历史已同步（22 条）</span></div>
+            </aside>
+
+            <!-- 中间编辑器区 -->
+            <div class="center">
+              <div class="tabs" role="tablist" aria-label="编辑器标签页">
+                <button type="button" class="tab" role="tab" aria-selected="true" data-tab="chat">✦ DSH 对话</button>
+                <button type="button" class="tab" role="tab" aria-selected="false" data-tab="session"><span class="mono">session.ts</span><span class="dirty" title="未保存"></span></button>
+                <button type="button" class="tab" role="tab" aria-selected="false" data-tab="composer"><span class="mono">composer.ts</span><span class="x">✕</span></button>
+                <button type="button" class="tab" id="splitBtn" title="拆分编辑器">⧉ 拆分</button>
+              </div>
+              <div class="breadcrumb">
+                <span>NovaIDE</span><span>›</span><span>apps/web</span><span>›</span><b id="crumbTitle">修复启动时界面起不来</b>
+                <span class="spacer"></span>
+                <span class="ctx-meter" title="上下文用量">上下文 <span class="ctx-bar"><i id="ctxBar"></i></span><span id="ctxPct">38%</span></span>
+              </div>
+
+              <div class="chat-scroll" id="chatScroll">
+                <div class="column" id="chatColumn">
+                  <div class="session-strip">
+                    <span class="greet"><span class="spark">✦</span> 你好，今天让 DSH 做什么？</span>
+                  </div>
+                  <div class="session-strip">
+                    <span class="chip clay">● 本地优先</span>
+                    <span class="chip">先测后合 Shadow-Diff</span>
+                    <span class="chip mono">engine :17890</span>
+                    <span class="chip mono">今日 12 files · 46/47 tests</span>
+                  </div>
+                  <div class="suggest" aria-label="常用任务">
+                    <button type="button" data-prompt="帮我修复启动时界面起不来的问题，改之前先给我看。">修复启动问题</button>
+                    <button type="button" data-prompt="把 DSH 改成 VS Code 扩展形态，左右栏可折叠。">改扩展形态</button>
+                    <button type="button" data-prompt="把最近的改动跑一遍测试，结果给我看。">跑一遍测试</button>
+                    <button type="button" data-prompt="把 Nova 打包成一个安装包。">打包安装包</button>
+                  </div>
+
+                  <div class="msg user">
+                    <div class="bubble"><p>启动后 DSH 界面起不来，历史看不见，发送框也发不了。帮我修一下，改之前先给我看。</p></div>
+                  </div>
+
+                  <div class="msg ai">
+                    <div class="who">✦ DSH <span class="mono">agent · byok</span></div>
+                    <div class="think" data-think>
+                      <button type="button" class="think-head" aria-expanded="false"><span>💭</span><b>已思考 12 秒</b><span>· 3 步推理</span><span class="chev">›</span></button>
+                      <div class="think-body"><ol>
+                        <li>界面停在 onboarding，先查账号校验是否阻塞渲染；</li>
+                        <li>云端站点不可达时 session 永远拿不到 → 必须本地降级；</li>
+                        <li>历史从本地读，不等云端；改完在影子副本跑测试再合并。</li>
+                      </ol></div>
+                    </div>
+                    <div class="tool-stack">
+                      <div class="tool-card">
+                        <button type="button" class="tool-head" aria-expanded="false"><span class="t-ic">&lt;/&gt;</span><span class="t-name">读取文件</span><span class="t-arg">src/dsh/session.ts</span><span class="t-state">✓ 0.4s</span><span class="chev">›</span></button>
+                        <div class="tool-body"><pre>checkCloudSession() 无超时、无降级分支
+showOnboarding() 在云端不可达时永久阻塞主界面</pre></div>
+                      </div>
+                      <div class="tool-card">
+                        <button type="button" class="tool-head" aria-expanded="false"><span class="t-ic">±</span><span class="t-name">编辑文件</span><span class="t-arg">session.ts +2 −1</span><span class="t-state">✓ 影子副本</span><span class="chev">›</span></button>
+                        <div class="tool-body"><pre>改动只写进影子副本，未触碰你的项目。
+右侧 Diff 页可逐行查看，确认后才合并。</pre></div>
+                      </div>
+                      <div class="tool-card">
+                        <button type="button" class="tool-head" aria-expanded="false"><span class="t-ic">$</span><span class="t-name">运行测试</span><span class="t-arg">npm test -- session</span><span class="t-state">✓ 46 通过</span><span class="chev">›</span></button>
+                        <div class="tool-body"><pre>46 passed · 1 skipped · 8.2s
+底部面板「终端」页有完整输出（Ctrl+J 打开）</pre></div>
+                      </div>
+                    </div>
+                    <div class="bubble">
+                      <p>找到原因了：界面在等云端账号校验，站点连不上就一直卡着。改法是<b>本地优先</b>——云端连不上时自动切本地模式，历史和发送照常。</p>
+                      <p>改动已在影子副本跑完测试，右侧 <code>Diff</code> 页能逐个文件看，你确认后我再合并：</p>
+                    </div>
+                    <div class="msg-actions">
+                      <button type="button" data-act="copy">⧉ 复制</button>
+                      <button type="button" data-act="retry">↻ 重新生成</button>
+                      <button type="button" data-act="branch">⑂ 从这里分支</button>
+                    </div>
+                  </div>
+
+                  <div class="diff" aria-label="代码改动预览">
+                    <div class="diff-head">
+                      <span class="file"><span>src/dsh/</span>session.ts</span>
+                      <span class="badge pass" id="diffBadge">✓ 测试通过 · 待合并</span>
+                    </div>
+                    <pre><span class="ctx">  const session = await checkCloudSession()</span><span class="del">- if (!session) return showOnboarding()  // 连不上就卡死</span><span class="add">+ if (!session) return enterLocalMode()   // 自动降级，照常使用</span><span class="ctx">  loadHistory(localStore)  // 历史从本地读，不等云端</span></pre>
+                    <div class="diff-foot">
+                      <span class="test">shadow tests: <b>46 passed</b> · 1 skipped · 8s</span>
+                      <button type="button" class="btn-drop" id="dropBtn">放弃</button>
+                      <button type="button" class="btn-merge" id="mergeBtn">确认合并</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 发送框 -->
+              <div class="composer">
+                <div class="composer-inner">
+                  <div class="pop-menu" id="slashMenu" hidden role="menu" aria-label="斜杠命令">
+                    <button type="button" data-slash="/test 把最近的改动跑一遍测试"><span class="mono">/test</span>跑测试<small>影子副本</small></button>
+                    <button type="button" data-slash="/diff 打开右侧 Diff 逐行看改动"><span class="mono">/diff</span>看改动<small>右侧栏</small></button>
+                    <button type="button" data-slash="/fix 修复当前文件的问题"><span class="mono">/fix</span>修复问题<small>先测后合</small></button>
+                    <button type="button" data-slash="/pack 打包成安装包"><span class="mono">/pack</span>打包<small>setup.exe</small></button>
+                  </div>
+                  <div class="pop-menu" id="modelMenu" hidden role="menu" aria-label="选择模型">
+                    <button type="button" data-model="BYOK · 自选"><span class="mono">BYOK</span>自带 Key，任意模型<small>当前</small></button>
+                    <button type="button" data-model="本地模型"><span class="mono">LOCAL</span>本地模型，断网可用<small>降级</small></button>
+                    <button type="button" data-model="云端模型"><span class="mono">CLOUD</span>云端模型<small>需联网</small></button>
+                  </div>
+                  <div class="composer-box">
+                    <div class="attach-row" id="attachRow"></div>
+                    <textarea id="composerInput" rows="2" placeholder="跟 DSH 说你要做什么…（输入 / 看命令，@ 引用文件）" aria-label="输入消息"></textarea>
+                    <div class="composer-bar">
+                      <button type="button" class="plus-btn" id="attachBtn" aria-label="添加附件或引用文件">＋</button>
+                      <button type="button" class="tool" id="modeBtn" title="切换模式：Agent / Ask / Edit">模式：Agent ▾</button>
+                      <button type="button" class="tool" aria-pressed="true" data-toggle-tool>本地优先</button>
+                      <button type="button" class="tool" aria-pressed="true" data-toggle-tool>先测后合</button>
+                      <span class="spacer"></span>
+                      <button type="button" class="model-btn" id="modelBtn" aria-haspopup="menu">模型 <span class="mono" id="modelName">BYOK · 自选</span> ▾</button>
+                      <button type="button" class="send" id="sendBtn">↑ 发送</button>
+                    </div>
+                  </div>
+                  <p class="composer-hint"><kbd>Enter</kbd> 发送 · <kbd>Shift+Enter</kbd> 换行 · <kbd>Ctrl+Shift+P</kbd> 命令面板 · 云端断开自动本地运行</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 右侧次级侧边栏 -->
+            <aside class="right" aria-label="右侧边栏">
+              <div class="right-tabs" role="tablist" aria-label="右侧栏页签">
+                <button type="button" role="tab" aria-selected="false" data-rtab="files">文件<span class="cnt">3</span></button>
+                <button type="button" role="tab" aria-selected="true" data-rtab="diff">Diff<span class="cnt">+9 −4</span></button>
+                <button type="button" role="tab" aria-selected="false" data-rtab="tasks">任务<span class="cnt" id="taskCnt">2/5</span></button>
+              </div>
+              <div class="right-scroll">
+                <div data-rpane="files" hidden>
+                  <p class="r-note"><b>这次对话碰过的文件</b>都在这里。点任意一个，中间打开它的标签页；改过的自动跳 Diff。</p>
+                  <button type="button" class="r-file" data-open-file="session.ts"><span><span class="fn">src/dsh/session.ts</span><span class="fm">本地降级 · 待合并</span></span><span class="stat"><span class="plus">+2</span> <span class="minus">−1</span></span></button>
+                  <button type="button" class="r-file" data-open-file="composer.ts"><span><span class="fn">src/dsh/composer.ts</span><span class="fm">发送通道 · 已查看</span></span><span class="stat"><span class="plus">+5</span> <span class="minus">−2</span></span></button>
+                  <button type="button" class="r-file" data-open-file="history.ts"><span><span class="fn">src/dsh/history.ts</span><span class="fm">本地历史读取</span></span><span class="stat"><span class="plus">+2</span> <span class="minus">−1</span></span></button>
+                  <p class="group-label">上下文引用 <span class="mono">@ MENTIONS</span></p>
+                  <p class="r-note">在发送框输入 <b>@</b> 可以把文件钉进上下文，这里会列出已钉住的文件和占用量。</p>
+                </div>
+                <div data-rpane="diff">
+                  <div class="engine-card" id="engineCard">
+                    <div><b>DSH ENGINE</b> <span class="ok" id="engineState">● RUNNING</span></div>
+                    <div>host&nbsp;&nbsp;desktop-host（扩展托管子进程）</div>
+                    <div>port&nbsp;&nbsp;:17890 · pid 4212 · uptime 6h</div>
+                    <div>mode&nbsp;&nbsp;<span class="warn-t">LOCAL（云端不可达，已降级）</span></div>
+                    <button type="button" id="restartBtn">↻ 重启引擎</button>
+                  </div>
+                  <p class="r-note"><b>先测后合在这里验收。</b>逐个文件看改动，测试绿了才亮「确认合并」。</p>
+                  <button type="button" class="r-file" aria-current="true" data-diff-file="session.ts"><span><span class="fn">session.ts</span><span class="fm">✓ 测试通过</span></span><span class="stat"><span class="plus">+2</span> <span class="minus">−1</span></span></button>
+                  <button type="button" class="r-file" data-diff-file="composer.ts"><span><span class="fn">composer.ts</span><span class="fm">✓ 测试通过</span></span><span class="stat"><span class="plus">+5</span> <span class="minus">−2</span></span></button>
+                  <button type="button" class="r-file" data-diff-file="history.ts"><span><span class="fn">history.ts</span><span class="fm">✓ 测试通过</span></span><span class="stat"><span class="plus">+2</span> <span class="minus">−1</span></span></button>
+                  <div class="diff" style="margin-top:12px">
+                    <div class="diff-head"><span class="file" id="rDiffFile">session.ts</span><span class="badge pass" id="rDiffBadge">待合并</span></div>
+                    <pre id="rDiffBody"><span class="del">- return showOnboarding()</span><span class="add">+ return enterLocalMode()</span><span class="ctx">  loadHistory(localStore)</span></pre>
+                  </div>
+                </div>
+                <div data-rpane="tasks" hidden>
+                  <p class="r-note"><b>Agent 正在执行的计划。</b>长任务不用盯着对话流，这里看进度；做完自动打勾，卡住会标红并打开底部终端。</p>
+                  <div class="progress" aria-hidden="true"><i id="taskProgress"></i></div>
+                  <div id="taskList">
+                    <div class="task done"><span class="st">✓</span><div><b>定位启动卡死原因</b><span>session.ts · 12s</span></div></div>
+                    <div class="task done"><span class="st">✓</span><div><b>影子副本改本地降级</b><span>3 files · +9 −4</span></div></div>
+                    <div class="task done"><span class="st">✓</span><div><b>跑测试套件</b><span>46 passed · 8s</span></div></div>
+                    <div class="task doing"><span class="st"><span class="spinner"></span></span><div><b>等你确认合并</b><span>右侧 Diff 页验收</span></div></div>
+                    <div class="task todo"><span class="st">5</span><div><b>合并后重启引擎验证</b><span>health check :17890</span></div></div>
+                  </div>
+                </div>
+              </div>
+              <div class="side-foot"><button type="button" class="mini-btn" id="collapseRightBtn">折叠右侧栏 ⟩</button><span class="mono" style="margin-left:auto;font-size:.78rem">SECONDARY SIDEBAR</span></div>
+            </aside>
+          </div>
+
+          <!-- 底部面板 -->
+          <div class="bottom-panel" id="bottomPanel">
+            <div class="bottom-tabs" role="tablist" aria-label="底部面板页签">
+              <button type="button" role="tab" aria-selected="false" data-btab="problems">问题 <span class="mono">0</span></button>
+              <button type="button" role="tab" aria-selected="false" data-btab="output">输出</button>
+              <button type="button" role="tab" aria-selected="true" data-btab="terminal">终端</button>
+              <span class="spacer"></span>
+              <button type="button" class="x-btn" id="closeBottomBtn" aria-label="关闭底部面板">✕</button>
+            </div>
+            <div class="term" id="termBody"><span class="dim">$</span> dsh engine --port 17890
+<span class="ok">✓</span> engine ready in 1.2s · history loaded (22 sessions, local store)
+<span class="clay-t">!</span> cloud session unreachable → local mode (send &amp; history unaffected)
+<span class="dim">$</span> npm test -- session
+<span class="ok">✓ 46 passed</span> · 1 skipped · 8.2s</div>
+          </div>
+
+          <!-- 状态栏 -->
+          <div class="statusbar" aria-label="状态栏">
+            <span class="sb clay-bg">✦ DSH</span>
+            <button type="button" class="sb" id="sbEngine" title="引擎状态，点开右侧详情"><span class="dot" id="engineDot"></span><span id="engineText">引擎运行中 · :17890</span></button>
+            <span class="sb">⎇ main*</span>
+            <button type="button" class="sb" id="sbProblems" title="打开底部面板看问题">⊘ 0 ⚠ 1</button>
+            <span class="sb">本地模式</span>
+            <span class="spacer"></span>
+            <span class="sb" id="sbTokens">tokens 12.4k</span>
+            <span class="sb" id="sbModel">BYOK</span>
+            <button type="button" class="sb" id="sbPalette" title="命令面板">⌘ 命令</button>
+            <span class="sb" title="通知">🔔</span>
+          </div>
+
+          <!-- 命令面板 -->
+          <div class="palette-wrap" id="paletteWrap" role="dialog" aria-modal="true" aria-label="命令面板">
+            <div class="palette">
+              <input type="text" id="paletteInput" placeholder="输入命令…（试试：折叠 / 重启 / 测试）" aria-label="搜索命令" />
+              <div class="palette-list" id="paletteList"></div>
+              <div class="foot"><kbd>↑↓</kbd> 选择 · <kbd>Enter</kbd> 执行 · <kbd>Esc</kbd> 关闭 —— VS Code 同款，所有功能都能从这里找到</div>
+            </div>
+          </div>
+          <div class="toast" id="toast" role="status"></div>
+        </section>
+      </div>
+
+      <!-- 说明 -->
+      <section class="notes">
+        <h2>折叠规则：什么时候收、什么时候开、右边看什么</h2>
+        <p>主流 AI 工作台（Claude / Cursor / VS Code）的共识是：<b>对话流只放结论，过程和验收放到可折叠区</b>。上面每个折叠都是活的，规则如下——这也是正式版要照着实现的交互规格。</p>
+        <div class="rule-table">
+          <div class="rule-row head"><span>区域</span><span>什么时候折叠 / 展开</span><span>展开后看到什么</span></div>
+          <div class="rule-row">
+            <span class="where">左侧活动栏＋历史<span class="mono">ACTIVITY BAR · Ctrl+B</span></span>
+            <p>默认展开；写代码专注时 <kbd>Ctrl+B</kbd> 一键收起只剩图标条。活动栏图标切换<b>对话 / 文件 / 搜索 / 技能</b>四个视图，再点一次当前图标也会折叠（VS Code 同款）。</p>
+            <p>历史按今天/本周分组，运行中的对话带绿点；技能页是 <code>packages/client</code> 插件的开关。</p>
+          </div>
+          <div class="rule-row">
+            <span class="where">右侧次级侧边栏<span class="mono">SECONDARY SIDEBAR</span></span>
+            <p><b>平时可以收起，关键时刻自动弹开</b>：AI 产出 Diff、长任务开始、引擎异常时自动展开并跳到对应页签；验收完手动收起，对话区立刻变宽。左右栏都能拖边缘改宽度。</p>
+            <p>三页：<b>文件</b>（这次碰过的文件＋@引用）、<b>Diff</b>（逐文件验收＋引擎卡）、<b>任务</b>（Agent 计划进度）。</p>
+          </div>
+          <div class="rule-row">
+            <span class="where">思考过程<span class="mono">THINKING</span></span>
+            <p>思考中<b>展开并流式滚动</b>（带呼吸动画），思考完<b>自动折叠</b>成一行「已思考 12 秒」，想复盘再点开。不占对话流版面。</p>
+            <p>分步推理：查了什么、排除了什么、为什么这样改。</p>
+          </div>
+          <div class="rule-row">
+            <span class="where">工具卡片<span class="mono">TOOL CALLS</span></span>
+            <p>每个工具调用一张卡：执行中转圈＋计时，<b>成功后自动折叠</b>只留一行结果；失败则保持展开并标红，同时打开底部终端。</p>
+            <p>读了哪个文件、改了几行、测试输出——点开看明细。</p>
+          </div>
+          <div class="rule-row">
+            <span class="where">底部面板<span class="mono">PANEL · Ctrl+J</span></span>
+            <p>默认<b>收起</b>，只在测试失败、引擎报错、或你按 <kbd>Ctrl+J</kbd> 时展开。状态栏的「⊘ 0 ⚠ 1」点一下也开它。</p>
+            <p>问题 / 输出 / 终端三页，和 VS Code 原生面板共用，不另造一套。</p>
+          </div>
+          <div class="rule-row">
+            <span class="where">命令面板<span class="mono">Ctrl+Shift+P</span></span>
+            <p>不常驻、随叫随到：顶部命令中心或状态栏「⌘ 命令」打开，<kbd>Esc</kbd> 关闭。所有折叠、重启、切换都能从这里搜到执行。</p>
+            <p>模糊搜索全部命令，带快捷键提示——老用户不用记菜单位置。</p>
+          </div>
+          <div class="rule-row">
+            <span class="where">状态栏<span class="mono">STATUS BAR</span></span>
+            <p><b>永不折叠。</b>引擎灯、本地/云端模式、分支、问题数、模型、token 用量常驻底部——哪一层坏了一眼看出来，不装死。</p>
+            <p>点引擎状态跳右侧详情；点问题数开底部面板。</p>
+          </div>
+        </div>
+
+        <div class="note-grid">
+          <div class="note">
+            <div class="num">01 / 科技感从哪来</div>
+            <h3>颜色不动，结构变硬</h3>
+            <p>暖白＋陶土橙保留，科技感靠<b>深棕活动栏与状态栏、等宽字体数据、点阵底纹、状态灯呼吸、流式光标</b>。像精密仪器，不像玩具——也不用改成烂大街的深蓝发光。</p>
+          </div>
+          <div class="note">
+            <div class="num">02 / 流式输出</div>
+            <h3>发一条消息看全流程</h3>
+            <p>点发送：思考展开→工具卡逐张执行→正文逐字流出→Diff 卡出现→<b>右侧栏自动弹开到 Diff 页</b>。生成中发送键变「停止」，随时可中断（主流产品同款）。</p>
+          </div>
+        </div>
+
+        <h2 style="font-family:var(--serif);font-size:1.6rem;font-weight:600;margin:44px 0 6px">开源 DSH 怎么适配原生 VS Code（扩展形态）</h2>
+        <p style="color:var(--muted);margin:0 0 6px;font-size:1.05rem;max-width:52em">不重写界面，拿现有 DSH 结构对号入座：表面是 VS Code 里的一个扩展，内部几百万行代码和技能原样保留。</p>
+        <div class="map-flow">
+          <div class="map-box"><span class="mono">apps/web</span><b>→ 编辑器区 Webview</b><p>现有 Web 界面直接进中间编辑器标签页（WebviewPanel），对话、思考折叠、工具卡片、流式渲染全部复用。</p></div>
+          <span class="map-arrow">＋</span>
+          <div class="map-box"><span class="mono">desktop-host</span><b>→ 扩展宿主托管</b><p>引擎仍是独立子进程，由扩展激活时拉起、健康检查通过才显示界面；挂了状态栏变黄、可一键重启，不拖垮 IDE。</p></div>
+          <span class="map-arrow">＋</span>
+          <div class="map-box"><span class="mono">packages/client</span><b>→ 插件与技能</b><p>客户端插件体系映射到活动栏视图与技能开关；新技能以插件包形式装卸，不动主体。</p></div>
+          <span class="map-arrow">＝</span>
+          <div class="map-box"><span class="mono">VS Code 原生件</span><b>活动栏 / 次级侧边栏 / 状态栏 / 命令</b><p>左右栏、底部面板、状态栏、命令面板全用 VS Code 官方扩展点，用户习惯零学习成本，稳定性由宿主保证。</p></div>
+        </div>
+      </section>
+
+      <footer>这一版：颜色照旧，布局与折叠按 VS Code＋Claude 主流交互，结构对齐开源 DSH。哪块想再改——右边页签、折叠时机、状态栏放什么——告诉我。</footer>
+    </div>
+
+    <script>
+      (function () {
+        var panel = document.getElementById('panel');
+        var toast = document.getElementById('toast'), toastTimer = null;
+        function showToast(html) {
+          toast.innerHTML = html; toast.classList.add('show');
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 3200);
+        }
+
+        /* 放大缩小 + 只看某一块 */
+        var zoom = 1, zoomEl = document.getElementById('panelZoom'), pct = document.getElementById('zoomPct');
+        function setZoom(z) {
+          zoom = Math.min(1.8, Math.max(0.7, Math.round(z * 10) / 10));
+          zoomEl.style.setProperty('--z', zoom);
+          pct.textContent = Math.round(zoom * 100) + '%';
+        }
+        document.getElementById('zoomIn').addEventListener('click', function () { setZoom(zoom + 0.2); });
+        document.getElementById('zoomOut').addEventListener('click', function () { setZoom(zoom - 0.2); });
+        var viewBtns = document.querySelectorAll('[data-view-btn]');
+        viewBtns.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            viewBtns.forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+            btn.setAttribute('aria-pressed', 'true');
+            panel.setAttribute('data-view', btn.getAttribute('data-view-btn'));
+            panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        });
+
+        /* 左右栏 / 底部面板折叠 */
+        var tLeft = document.getElementById('toggleLeft'), tRight = document.getElementById('toggleRight'), tBottom = document.getElementById('toggleBottom');
+        function setLeft(open) { panel.classList.toggle('left-off', !open); tLeft.setAttribute('aria-pressed', open ? 'true' : 'false'); }
+        function setRight(open) { panel.classList.toggle('right-off', !open); tRight.setAttribute('aria-pressed', open ? 'true' : 'false'); }
+        function setBottom(open) { panel.classList.toggle('bottom-on', open); tBottom.setAttribute('aria-pressed', open ? 'true' : 'false'); }
+        tLeft.addEventListener('click', function () { setLeft(panel.classList.contains('left-off')); });
+        tRight.addEventListener('click', function () { setRight(panel.classList.contains('right-off')); });
+        tBottom.addEventListener('click', function () { setBottom(!panel.classList.contains('bottom-on')); });
+        document.getElementById('collapseLeftBtn').addEventListener('click', function () { setLeft(false); });
+        document.getElementById('collapseRightBtn').addEventListener('click', function () { setRight(false); });
+        document.getElementById('closeBottomBtn').addEventListener('click', function () { setBottom(false); });
+        document.getElementById('sbProblems').addEventListener('click', function () { setBottom(true); });
+
+        /* 右侧页签 */
+        function showRightTab(name) {
+          document.querySelectorAll('[data-rtab]').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-rtab') === name ? 'true' : 'false'); });
+          document.querySelectorAll('[data-rpane]').forEach(function (p) { p.hidden = p.getAttribute('data-rpane') !== name; });
+          setRight(true);
+        }
+        document.querySelectorAll('[data-rtab]').forEach(function (b) {
+          b.addEventListener('click', function () { showRightTab(b.getAttribute('data-rtab')); });
+        });
+        document.getElementById('sbEngine').addEventListener('click', function () { showRightTab('diff'); });
+
+        /* 活动栏切换左侧视图（再点当前图标 = 折叠，VS Code 同款） */
+        var sideTitles = { history: ['DSH 对话', 'HISTORY · 22'], files: ['资源管理器', 'EXPLORER'], search: ['搜索', 'SEARCH'], skills: ['技能与插件', 'packages/client'] };
+        var currentActivity = 'history';
+        document.querySelectorAll('[data-activity]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var name = btn.getAttribute('data-activity');
+            if (name === 'tasks') { showRightTab('tasks'); showToast('任务在<b>右侧栏</b>打开——长任务进度不占对话流。'); return; }
+            if (name === currentActivity && !panel.classList.contains('left-off')) { setLeft(false); return; }
+            currentActivity = name;
+            document.querySelectorAll('[data-activity]').forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+            document.querySelectorAll('[data-sideview]').forEach(function (v) { v.hidden = v.getAttribute('data-sideview') !== name; });
+            document.getElementById('sideTitle').textContent = sideTitles[name][0];
+            document.getElementById('sideMeta').textContent = sideTitles[name][1];
+            setLeft(true);
+          });
+        });
+        document.getElementById('settingsBtn').addEventListener('click', function () { showToast('设置走 VS Code 原生 Settings，DSH 配置在 <b>nova.dsh.*</b> 命名空间下。'); });
+
+        /* 历史切换 / 搜索 / 新对话 */
+        var crumb = document.getElementById('crumbTitle');
+        document.querySelectorAll('.hist button').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            document.querySelectorAll('.hist button').forEach(function (b) { b.removeAttribute('aria-current'); });
+            btn.setAttribute('aria-current', 'true');
+            crumb.textContent = btn.getAttribute('data-title');
+          });
+        });
+        document.getElementById('searchInput').addEventListener('input', function () {
+          var q = this.value.trim();
+          document.querySelectorAll('.hist li').forEach(function (li) { li.style.display = li.textContent.indexOf(q) === -1 ? 'none' : ''; });
+        });
+        function newChat() {
+          document.querySelectorAll('.hist button').forEach(function (b) { b.removeAttribute('aria-current'); });
+          crumb.textContent = '新对话';
+          document.getElementById('composerInput').focus();
+          showToast('新对话已开，历史在左侧<b>今天</b>分组顶部。');
+        }
+        document.getElementById('newChatBtn').addEventListener('click', newChat);
+
+        /* 编辑器标签页 */
+        document.querySelectorAll('.tab[data-tab]').forEach(function (tab) {
+          tab.addEventListener('click', function () {
+            document.querySelectorAll('.tab[data-tab]').forEach(function (t) { t.setAttribute('aria-selected', t === tab ? 'true' : 'false'); });
+            if (tab.getAttribute('data-tab') !== 'chat') showToast('正式版里这里打开 <b>' + tab.textContent.trim() + '</b> 的代码，DSH 对话标签保持常驻。');
+          });
+        });
+        document.getElementById('splitBtn').addEventListener('click', function () { showToast('拆分编辑器：左边代码、右边 DSH 对话，或反过来。'); });
+
+        /* 思考 / 工具卡片折叠（事件委托，流式新卡片也生效） */
+        document.getElementById('chatColumn').addEventListener('click', function (e) {
+          var head = e.target.closest('.think-head, .tool-head');
+          if (head) {
+            var box = head.parentElement, open = box.classList.toggle('open');
+            head.setAttribute('aria-expanded', open ? 'true' : 'false');
+            return;
+          }
+          var act = e.target.closest('[data-act]');
+          if (act) {
+            var a = act.getAttribute('data-act');
+            showToast(a === 'copy' ? '已复制这条回复。' : a === 'retry' ? '重新生成：保留上下文，换一版回答。' : '已从这里分支，新对话不影响原线。');
+          }
+        });
+
+        /* 合并 / 放弃（中间卡与右侧同步，任务进度推进） */
+        var merged = false;
+        function finishDiff(ok) {
+          if (merged) return; merged = true;
+          var badge = document.getElementById('diffBadge'), rBadge = document.getElementById('rDiffBadge');
+          badge.className = 'badge ' + (ok ? 'merged' : 'dropped');
+          badge.textContent = ok ? '✓ 已合并到项目' : '已放弃，项目未改动';
+          rBadge.className = 'badge ' + (ok ? 'merged' : 'dropped');
+          rBadge.textContent = ok ? '已合并' : '已放弃';
+          document.getElementById('mergeBtn').disabled = true;
+          document.getElementById('dropBtn').disabled = true;
+          var tasks = document.querySelectorAll('#taskList .task');
+          if (tasks[3]) { tasks[3].className = 'task ' + (ok ? 'done' : 'todo'); tasks[3].querySelector('.st').textContent = ok ? '✓' : '4'; }
+          if (ok && tasks[4]) { tasks[4].className = 'task doing'; tasks[4].querySelector('.st').innerHTML = '<span class="spinner"></span>'; }
+          document.getElementById('taskProgress').style.width = ok ? '84%' : '62%';
+          document.getElementById('taskCnt').textContent = ok ? '4/5' : '3/5';
+          document.getElementById('taskBadge').textContent = ok ? '1' : '2';
+          showToast(ok ? '已合并。<b>任务</b>页进入最后一步：重启引擎验证。' : '已放弃，项目文件未改动。');
+        }
+        document.getElementById('mergeBtn').addEventListener('click', function () { finishDiff(true); });
+        document.getElementById('dropBtn').addEventListener('click', function () { finishDiff(false); });
+
+        /* 右侧文件 / Diff 文件切换 */
+        var diffBodies = {
+          'session.ts': '<span class="del">- return showOnboarding()</span><span class="add">+ return enterLocalMode()</span><span class="ctx">  loadHistory(localStore)</span>',
+          'composer.ts': '<span class="del">- if (!online) disableSend()</span><span class="add">+ queueLocalSend() // 本地队列</span><span class="add">+ flushWhenOnline()</span>',
+          'history.ts': '<span class="del">- await fetchCloudHistory()</span><span class="add">+ readLocalHistory() // 先本地</span><span class="ctx">  syncInBackground()</span>'
+        };
+        document.querySelectorAll('[data-diff-file]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            document.querySelectorAll('[data-diff-file]').forEach(function (b) { b.removeAttribute('aria-current'); });
+            btn.setAttribute('aria-current', 'true');
+            var f = btn.getAttribute('data-diff-file');
+            document.getElementById('rDiffFile').textContent = f;
+            document.getElementById('rDiffBody').innerHTML = diffBodies[f];
+          });
+        });
+        document.querySelectorAll('[data-open-file]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            showRightTab('diff');
+            showToast('已打开 <b>' + btn.getAttribute('data-open-file') + '</b>，右侧切到 Diff 验收。');
+          });
+        });
+
+        /* 重启引擎 */
+        function restartEngine() {
+          var dot = document.getElementById('engineDot'), txt = document.getElementById('engineText');
+          var state = document.getElementById('engineState'), sideDot = document.getElementById('sideDot');
+          dot.className = 'dot warn pulse'; sideDot.className = 'dot warn pulse';
+          txt.textContent = '引擎重启中…'; state.textContent = '● RESTARTING'; state.className = 'warn-t';
+          setTimeout(function () {
+            dot.className = 'dot'; sideDot.className = 'dot';
+            txt.textContent = '引擎运行中 · :17890'; state.textContent = '● RUNNING'; state.className = 'ok';
+            showToast('引擎已重启，健康检查通过 <b>:17890</b>。界面和历史没受影响——这就是子进程托管的好处。');
+          }, 1500);
+        }
+        document.getElementById('restartBtn').addEventListener('click', restartEngine);
+
+        /* 技能开关 */
+        document.querySelectorAll('.switch').forEach(function (sw) {
+          sw.addEventListener('click', function () {
+            var on = sw.getAttribute('aria-checked') !== 'true';
+            sw.setAttribute('aria-checked', on ? 'true' : 'false');
+            showToast('技能「' + sw.getAttribute('aria-label').replace('启用', '') + '」已' + (on ? '<b>启用</b>' : '停用') + '。');
+          });
+        });
+
+        /* 底部页签 */
+        var termTexts = {
+          problems: '问题（0 错误 · 1 警告）\n<span class="clay-t">⚠</span> cloud session unreachable → 已自动本地降级，不影响发送与历史',
+          output: '[dsh] webview loaded · apps/web build 0.9.2\n[dsh] client plugins: review, test, office\n[dsh] history sync: 22 sessions (local store)',
+          terminal: document.getElementById('termBody').innerHTML
+        };
+        document.querySelectorAll('[data-btab]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            document.querySelectorAll('[data-btab]').forEach(function (x) { x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
+            document.getElementById('termBody').innerHTML = termTexts[b.getAttribute('data-btab')];
+          });
+        });
+
+        /* 发送框：模式 / 模型 / 附件 / 斜杠菜单 */
+        var input = document.getElementById('composerInput');
+        var modes = ['Agent', 'Ask', 'Edit'], modeIdx = 0;
+        document.getElementById('modeBtn').addEventListener('click', function () {
+          modeIdx = (modeIdx + 1) % modes.length;
+          this.textContent = '模式：' + modes[modeIdx] + ' ▾';
+          showToast('模式切到 <b>' + modes[modeIdx] + '</b>' + (modes[modeIdx] === 'Ask' ? '：只回答不改代码。' : modes[modeIdx] === 'Edit' ? '：直接改，仍先测后合。' : '：自主规划＋执行，关键步等你确认。'));
+        });
+        document.querySelectorAll('[data-toggle-tool]').forEach(function (t) {
+          t.addEventListener('click', function () { t.setAttribute('aria-pressed', t.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); });
+        });
+        var modelMenu = document.getElementById('modelMenu'), slashMenu = document.getElementById('slashMenu');
+        document.getElementById('modelBtn').addEventListener('click', function (e) {
+          e.stopPropagation(); slashMenu.hidden = true; modelMenu.hidden = !modelMenu.hidden;
+        });
+        modelMenu.querySelectorAll('[data-model]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            document.getElementById('modelName').textContent = b.getAttribute('data-model');
+            document.getElementById('sbModel').textContent = b.getAttribute('data-model').split(' ')[0];
+            modelMenu.hidden = true;
+          });
+        });
+        document.addEventListener('click', function (e) {
+          if (!e.target.closest('.composer-inner')) { modelMenu.hidden = true; slashMenu.hidden = true; }
+        });
+        slashMenu.querySelectorAll('[data-slash]').forEach(function (b) {
+          b.addEventListener('click', function () { input.value = b.getAttribute('data-slash'); slashMenu.hidden = true; input.focus(); });
+        });
+        input.addEventListener('input', function () {
+          slashMenu.hidden = !(input.value === '/' || input.value.indexOf('/\n') === 0);
+          if (input.value === '@') {
+            input.value = '';
+            addAttach('@session.ts');
+          }
+        });
+        function addAttach(label) {
+          var row = document.getElementById('attachRow');
+          if (row.textContent.indexOf(label) !== -1) return;
+          var chip = document.createElement('span');
+          chip.className = 'file-chip'; chip.textContent = label + ' ✕';
+          chip.title = '点击移除';
+          chip.addEventListener('click', function () { chip.remove(); });
+          row.appendChild(chip);
+        }
+        document.getElementById('attachBtn').addEventListener('click', function () {
+          addAttach('@session.ts');
+          showToast('已把 <b>session.ts</b> 钉进上下文（也可以在输入框打 @ 选文件）。');
+          input.focus();
+        });
+        document.querySelectorAll('.suggest button').forEach(function (btn) {
+          btn.addEventListener('click', function () { input.value = btn.getAttribute('data-prompt'); input.focus(); });
+        });
+
+        /* 流式输出演示：思考展开 → 工具卡逐张 → 正文逐字 → Diff 出现 → 右侧自动弹开 */
+        var column = document.getElementById('chatColumn'), scrollBox = document.getElementById('chatScroll');
+        var sendBtn = document.getElementById('sendBtn');
+        var timers = [], streaming = false;
+        function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+        function scrollDown() { scrollBox.scrollTop = scrollBox.scrollHeight; }
+        function stopStream(finished) {
+          timers.forEach(clearTimeout); timers = [];
+          streaming = false;
+          sendBtn.textContent = '↑ 发送'; sendBtn.classList.remove('stop');
+          if (!finished) showToast('已停止生成。已产出的思考与工具结果保留，可继续追问。');
+        }
+        function send() {
+          if (streaming) { stopStream(false); return; }
+          var text = input.value.trim();
+          if (!text) { input.focus(); return; }
+          if (panel.getAttribute('data-view') !== 'all') {
+            panel.setAttribute('data-view', 'all');
+            viewBtns.forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-view-btn') === 'all' ? 'true' : 'false'); });
+          }
+          var userMsg = document.createElement('div');
+          userMsg.className = 'msg user';
+          userMsg.innerHTML = '<div class="bubble"><p></p></div>';
+          userMsg.querySelector('p').textContent = text;
+          column.appendChild(userMsg);
+          input.value = ''; document.getElementById('attachRow').innerHTML = '';
+          streaming = true;
+          sendBtn.textContent = '■ 停止'; sendBtn.classList.add('stop');
+          var ctx = 38 + Math.min(30, Math.round(text.length / 4));
+          document.getElementById('ctxBar').style.width = ctx + '%';
+          document.getElementById('ctxPct').textContent = ctx + '%';
+          document.getElementById('sbTokens').textContent = 'tokens ' + (12.4 + text.length / 100).toFixed(1) + 'k';
+
+          var ai = document.createElement('div');
+          ai.className = 'msg ai';
+          ai.innerHTML =
+            '<div class="who">✦ DSH <span class="mono">agent · ' + modes[modeIdx].toLowerCase() + '</span></div>' +
+            '<div class="think open" data-think><button type="button" class="think-head" aria-expanded="true"><span>💭</span><b class="shimmer">正在思考…</b><span class="chev">›</span></button>' +
+            '<div class="think-body"><ol class="steps"></ol></div></div>' +
+            '<div class="tool-stack"></div>' +
+            '<div class="bubble"><p class="stream-text"></p></div>';
+          column.appendChild(ai);
+          scrollDown();
+          var steps = ai.querySelector('.steps'), stack = ai.querySelector('.tool-stack'), out = ai.querySelector('.stream-text');
+          var thinkBox = ai.querySelector('.think'), thinkHead = ai.querySelector('.think-head');
+
+          ['理解需求，定位相关文件', '规划改动：影子副本先行', '准备工具调用与测试'].forEach(function (s, i) {
+            later(function () {
+              var li = document.createElement('li'); li.textContent = s; steps.appendChild(li); scrollDown();
+            }, 450 * (i + 1));
+          });
+          later(function () {
+            thinkBox.classList.remove('open');
+            thinkHead.setAttribute('aria-expanded', 'false');
+            thinkHead.innerHTML = '<span>💭</span><b>已思考 4 秒</b><span>· 3 步推理</span><span class="chev">›</span>';
+          }, 1750);
+
+          var tools = [
+            ['</>', '读取文件', 'apps/web · packages/client', '入口与插件注册点已确认'],
+            ['±', '编辑文件', '影子副本 · 2 files', '改动未触碰项目，等待验收'],
+            ['$', '运行测试', 'npm test', '全部通过 · 底部终端有完整输出']
+          ];
+          tools.forEach(function (t, i) {
+            later(function () {
+              var card = document.createElement('div');
+              card.className = 'tool-card open';
+              card.innerHTML = '<button type="button" class="tool-head" aria-expanded="true"><span class="t-ic"></span><span class="t-name"></span><span class="t-arg"></span><span class="t-state running"><span class="spinner"></span> 执行中</span><span class="chev">›</span></button><div class="tool-body"><pre></pre></div>';
+              card.querySelector('.t-ic').textContent = t[0];
+              card.querySelector('.t-name').textContent = t[1];
+              card.querySelector('.t-arg').textContent = t[2];
+              card.querySelector('pre').textContent = t[3];
+              stack.appendChild(card); scrollDown();
+              later(function () {
+                var st = card.querySelector('.t-state');
+                st.className = 't-state'; st.textContent = '✓ 完成';
+                card.classList.remove('open');
+                card.querySelector('.tool-head').setAttribute('aria-expanded', 'false');
+              }, 850);
+            }, 1900 + i * 1050);
+          });
+
+          var reply = '收到。正式版里我会按这个节奏干活：思考先展开、工具卡逐张执行、正文流式输出；产出改动时右侧栏自动弹开到 Diff 页，你逐文件验收、确认合并才落盘。云端断开也不影响——本地模式照常发送和看历史。';
+          later(function () {
+            out.classList.add('caret');
+            var i = 0;
+            (function tick() {
+              if (!streaming) { out.classList.remove('caret'); return; }
+              i += 2;
+              out.textContent = reply.slice(0, i);
+              scrollDown();
+              if (i < reply.length) timers.push(setTimeout(tick, 28));
+              else {
+                out.classList.remove('caret');
+                showRightTab('diff');
+                showToast('改动已产出，<b>右侧栏自动打开 Diff 页</b>等你验收。');
+                stopStream(true);
+              }
+            })();
+          }, 5300);
+        }
+        sendBtn.addEventListener('click', send);
+        input.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+        });
+
+        /* 命令面板 */
+        var paletteWrap = document.getElementById('paletteWrap'), paletteInput = document.getElementById('paletteInput'), paletteList = document.getElementById('paletteList');
+        var commands = [
+          ['DSH', '新对话', 'Ctrl+N', function () { newChat(); }],
+          ['布局', '折叠 / 展开左侧栏', 'Ctrl+B', function () { setLeft(panel.classList.contains('left-off')); }],
+          ['布局', '折叠 / 展开右侧栏（Diff/任务）', '', function () { setRight(panel.classList.contains('right-off')); }],
+          ['布局', '折叠 / 展开底部终端面板', 'Ctrl+J', function () { setBottom(!panel.classList.contains('bottom-on')); }],
+          ['DSH', '打开右侧 Diff 验收', '', function () { showRightTab('diff'); }],
+          ['DSH', '查看任务进度', '', function () { showRightTab('tasks'); }],
+          ['DSH', '查看本次碰过的文件', '', function () { showRightTab('files'); }],
+          ['引擎', '重启 DSH 引擎', '', function () { restartEngine(); }],
+          ['引擎', '查看引擎状态', '', function () { showRightTab('diff'); }],
+          ['测试', '在影子副本跑测试', '', function () { setBottom(true); showToast('测试在影子副本运行，输出在<b>底部终端</b>。'); }],
+          ['模式', '切换 Agent / Ask / Edit', '', function () { document.getElementById('modeBtn').click(); }]
+        ];
+        function renderPalette(q) {
+          paletteList.innerHTML = '';
+          var hits = commands.filter(function (c) { return !q || (c[0] + c[1]).indexOf(q) !== -1; });
+          if (!hits.length) { paletteList.innerHTML = '<div style="padding:16px;color:var(--faint)">没有匹配的命令</div>'; return; }
+          hits.forEach(function (c, i) {
+            var b = document.createElement('button');
+            b.type = 'button'; if (i === 0) b.className = 'sel';
+            b.innerHTML = '<span class="cat"></span><span class="lbl"></span>' + (c[2] ? '<kbd></kbd>' : '');
+            b.querySelector('.cat').textContent = c[0];
+            b.querySelector('.lbl').textContent = c[1];
+            if (c[2]) b.querySelector('kbd').textContent = c[2];
+            b.addEventListener('click', function () { closePalette(); c[3](); });
+            paletteList.appendChild(b);
+          });
+        }
+        function openPalette() { paletteWrap.classList.add('open'); paletteInput.value = ''; renderPalette(''); paletteInput.focus(); }
+        function closePalette() { paletteWrap.classList.remove('open'); }
+        document.getElementById('cmdCenterBtn').addEventListener('click', openPalette);
+        document.getElementById('sbPalette').addEventListener('click', openPalette);
+        paletteInput.addEventListener('input', function () { renderPalette(paletteInput.value.trim()); });
+        paletteInput.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') { var first = paletteList.querySelector('button'); if (first) first.click(); }
+        });
+        paletteWrap.addEventListener('click', function (e) { if (e.target === paletteWrap) closePalette(); });
+
+        /* 全局快捷键（演示） */
+        document.addEventListener('keydown', function (e) {
+          if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'P' || e.key === 'p')) { e.preventDefault(); openPalette(); }
+          else if (e.key === 'Escape') { closePalette(); modelMenu.hidden = true; slashMenu.hidden = true; }
+          else if ((e.ctrlKey || e.metaKey) && e.key === 'b') { e.preventDefault(); setLeft(panel.classList.contains('left-off')); }
+          else if ((e.ctrlKey || e.metaKey) && e.key === 'j') { e.preventDefault(); setBottom(!panel.classList.contains('bottom-on')); }
+        });
+
+        /* 左右栏拖拽改宽 */
+        function makeResizer(el, side) {
+          el.addEventListener('pointerdown', function (e) {
+            e.preventDefault();
+            el.classList.add('dragging');
+            var startX = e.clientX;
+            var startW = parseFloat(getComputedStyle(panel).getPropertyValue(side === 'left' ? '--leftw' : '--rightw')) || (side === 'left' ? 262 : 330);
+            function move(ev) {
+              var delta = ev.clientX - startX;
+              var w = side === 'left' ? startW + delta : startW - delta;
+              w = Math.max(200, Math.min(460, w));
+              panel.style.setProperty(side === 'left' ? '--leftw' : '--rightw', w + 'px');
+            }
+            function up() {
+              el.classList.remove('dragging');
+              document.removeEventListener('pointermove', move);
+              document.removeEventListener('pointerup', up);
+            }
+            document.addEventListener('pointermove', move);
+            document.addEventListener('pointerup', up);
+          });
+        }
+        makeResizer(document.getElementById('resizeLeft'), 'left');
+        makeResizer(document.getElementById('resizeRight'), 'right');
+      })();
+    </script>
+  </body>
+</html>
