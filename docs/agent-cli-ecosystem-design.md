@@ -117,3 +117,13 @@
 
 - CLI 骨架已落地于 `cli/`（命令面完整，引擎连接为占位，`serve` 提供 `/health`）。
 - 下一步：把 `nova serve` 接到真实 DSH 引擎（desktop-host），`nova run` 接真实任务执行；此步需要运行/构建 DSH 代码，待 KAE 确认。
+
+## 落地状态（2026-12-19）
+
+- 第一步「内核 CLI 化」已接通真实引擎：DSH 本身已有官方 CLI
+  （`dsh web` 托管界面、`dsh headless <task>` 一次性任务、`dsh --profile sdk/acp`），
+  nova serve/run 委托它，不重复造引擎。验证：serve 返回真实界面 HTML 200；
+  run 无凭据时明确报 MISSING_CREDENTIAL。
+- 引擎分发走 npm 发布包 `@deepseek-ai/dsh`（实测 0.3.0-rc.4），
+  源码全量构建（pnpm workspace）留待需要改引擎时再走。
+- 待验：浏览器进主界面/历史/真实发送（需模型凭据）；第二步短剧剪辑技能挂载。
