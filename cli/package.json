@@ -1,0 +1,1 @@
+{"bin":{"nova":"dist/cli.js"},"description":"Nova CLI: Agent + CLI ecosystem entry point for the DSH engine","devDependencies":{"@types/node":"^22.0.0","typescript":"^5.6.0"},"engines":{"node":">=18"},"license":"MIT","name":"nova-cli","scripts":{"build":"tsc -p tsconfig.json","check":"tsc --noEmit -p tsconfig.json","start":"node dist/cli.js"},"type":"module","version":"0.1.0"}
